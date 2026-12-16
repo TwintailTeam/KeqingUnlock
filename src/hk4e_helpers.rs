@@ -125,13 +125,17 @@ unsafe fn find_pattern_ex_in_module(process: HANDLE, module: *const c_void, filt
 pub unsafe fn find_fps_var(process: HANDLE, module_base: *const c_void) -> *mut u32 {
     let executable = module_base;
 
-    let setter_call_pattern: [i16; 11] = [
-        0xB9, 0x3C, 0x00, 0x00, 0x00, // B9 3C000000 mov ecx, 60
-        0xE8, ANY_, ANY_, ANY_, ANY_, // E8 ???????? call setter
-        0x80,                         // 80 ? cmp byte [x], y
-    ];
-
-    let setter_call = find_pattern_ex_in_module(process, executable, IMAGE_SCN_MEM_EXECUTE, setter_call_pattern.as_ptr(), setter_call_pattern.len());
+    // Byte after the setter call: 0x80 (cmp byte) up to 7.2, 0x8B (mov) from 7.3.
+    let mut setter_call: *const u8 = std::ptr::null();
+    for next in [0x8Bi16, 0x80] {
+        let setter_call_pattern: [i16; 11] = [
+            0xB9, 0x3C, 0x00, 0x00, 0x00, // B9 3C000000 mov ecx, 60
+            0xE8, ANY_, ANY_, ANY_, ANY_, // E8 ???????? call setter
+            next,
+        ];
+        setter_call = find_pattern_ex_in_module(process, executable, IMAGE_SCN_MEM_EXECUTE, setter_call_pattern.as_ptr(), setter_call_pattern.len());
+        if !setter_call.is_null() { break; }
+    }
     if setter_call.is_null() {
         eprintln!("Could not find setter call pattern");
         return std::ptr::null_mut();
